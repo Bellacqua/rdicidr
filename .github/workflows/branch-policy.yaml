@@ -1,0 +1,37 @@
+name: Branch Policy
+
+# Enforces the promotion flow:
+#   feature/* | bugfix/*  --PR-->  devel  --PR-->  stage
+# Make the "branch-policy" check required on devel and stage (see
+# .github/rulesets/) so a violating PR cannot be merged.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+    branches: [devel, stage]
+
+jobs:
+  branch-policy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check source branch is allowed for this target
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+        run: |
+          echo "PR: ${HEAD} -> ${BASE}"
+          case "${BASE}" in
+            stage)
+              if [ "${HEAD}" != "devel" ]; then
+                echo "::error::Only 'devel' may be merged into 'stage' (got '${HEAD}')."
+                exit 1
+              fi ;;
+            devel)
+              case "${HEAD}" in
+                feature/*|bugfix/*) ;;
+                *)
+                  echo "::error::Only feature/* or bugfix/* branches may be merged into 'devel' (got '${HEAD}')."
+                  exit 1 ;;
+              esac ;;
+          esac
+          echo "Branch policy satisfied."
