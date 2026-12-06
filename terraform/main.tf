@@ -98,18 +98,44 @@ resource "aws_ecs_task_definition" "app" {
   ])
 }
 
-# --- Security Group ---
+# --- Security Groups ---
 
-resource "aws_security_group" "ecs_service" {
-  name        = "${var.app_name}-ecs-sg"
-  description = "Security group for ECS service"
+# Public entry point: HTTP from anywhere to the ALB only.
+resource "aws_security_group" "alb" {
+  name        = "${var.app_name}-alb-sg"
+  description = "Public HTTP access to the ALB"
   vpc_id      = data.aws_vpc.default.id
 
   ingress {
+    description = "HTTP from the internet"
+    from_port   = 80
+    to_port     = 80
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  egress {
+    description = "Forward traffic and health checks to the tasks"
     from_port   = var.container_port
     to_port     = var.container_port
     protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+    cidr_blocks = [data.aws_vpc.default.cidr_block]
+  }
+}
+
+# Tasks accept traffic from the ALB only; egress stays open so the task can
+# pull its image from ECR and ship logs to CloudWatch over its public IP.
+resource "aws_security_group" "ecs_service" {
+  name        = "${var.app_name}-ecs-sg"
+  description = "ECS tasks, reachable only from the ALB"
+  vpc_id      = data.aws_vpc.default.id
+
+  ingress {
+    description     = "App port from the ALB"
+    from_port       = var.container_port
+    to_port         = var.container_port
+    protocol        = "tcp"
+    security_groups = [aws_security_group.alb.id]
   }
 
   egress {
@@ -126,7 +152,7 @@ resource "aws_lb" "app" {
   name               = "${var.app_name}-alb"
   internal           = false
   load_balancer_type = "application"
-  security_groups    = [aws_security_group.ecs_service.id]
+  security_groups    = [aws_security_group.alb.id]
   subnets            = data.aws_subnets.default.ids
 }
 
