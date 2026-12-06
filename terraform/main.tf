@@ -1,14 +1,32 @@
 terraform {
+  required_version = ">= 1.10"
+
   required_providers {
     aws = {
       source  = "hashicorp/aws"
       version = "~> 5.0"
     }
   }
+
+  # Partial configuration: each environment keeps its own state object.
+  #   terraform init -reconfigure -backend-config=envs/devel.s3.tfbackend
+  backend "s3" {}
 }
 
 provider "aws" {
   region = var.aws_region
+
+  default_tags {
+    tags = {
+      app         = var.app_name
+      environment = var.environment
+      managed_by  = "terraform"
+    }
+  }
+}
+
+locals {
+  name_prefix = "${var.app_name}-${var.environment}"
 }
 
 # --- Networking (default VPC) ---
@@ -27,13 +45,13 @@ data "aws_subnets" "default" {
 # --- ECS Cluster ---
 
 resource "aws_ecs_cluster" "main" {
-  name = "${var.app_name}-cluster"
+  name = "${local.name_prefix}-cluster"
 }
 
 # --- IAM ---
 
 resource "aws_iam_role" "ecs_task_execution" {
-  name = "${var.app_name}-task-execution-role"
+  name = "${local.name_prefix}-task-execution-role"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -59,14 +77,14 @@ resource "aws_iam_role_policy_attachment" "ecs_task_execution_policy" {
 # --- CloudWatch ---
 
 resource "aws_cloudwatch_log_group" "app" {
-  name              = "/ecs/${var.app_name}"
+  name              = "/ecs/${local.name_prefix}"
   retention_in_days = 30
 }
 
 # --- ECS Task Definition ---
 
 resource "aws_ecs_task_definition" "app" {
-  family                   = var.app_name
+  family                   = local.name_prefix
   network_mode             = "awsvpc"
   requires_compatibilities = ["FARGATE"]
   cpu                      = "256"
@@ -102,7 +120,7 @@ resource "aws_ecs_task_definition" "app" {
 
 # Public entry point: HTTP from anywhere to the ALB only.
 resource "aws_security_group" "alb" {
-  name        = "${var.app_name}-alb-sg"
+  name        = "${local.name_prefix}-alb-sg"
   description = "Public HTTP access to the ALB"
   vpc_id      = data.aws_vpc.default.id
 
@@ -126,7 +144,7 @@ resource "aws_security_group" "alb" {
 # Tasks accept traffic from the ALB only; egress stays open so the task can
 # pull its image from ECR and ship logs to CloudWatch over its public IP.
 resource "aws_security_group" "ecs_service" {
-  name        = "${var.app_name}-ecs-sg"
+  name        = "${local.name_prefix}-ecs-sg"
   description = "ECS tasks, reachable only from the ALB"
   vpc_id      = data.aws_vpc.default.id
 
@@ -149,7 +167,7 @@ resource "aws_security_group" "ecs_service" {
 # --- ALB ---
 
 resource "aws_lb" "app" {
-  name               = "${var.app_name}-alb"
+  name               = "${local.name_prefix}-alb"
   internal           = false
   load_balancer_type = "application"
   security_groups    = [aws_security_group.alb.id]
@@ -157,7 +175,7 @@ resource "aws_lb" "app" {
 }
 
 resource "aws_lb_target_group" "app" {
-  name        = "${var.app_name}-tg"
+  name        = "${local.name_prefix}-tg"
   port        = var.container_port
   protocol    = "HTTP"
   vpc_id      = data.aws_vpc.default.id
@@ -189,7 +207,7 @@ resource "aws_lb_listener" "app" {
 # --- ECS Service ---
 
 resource "aws_ecs_service" "app" {
-  name            = "${var.app_name}-service"
+  name            = "${local.name_prefix}-service"
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.app.arn
   desired_count   = var.desired_count

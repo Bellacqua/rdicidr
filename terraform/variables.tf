@@ -35,5 +35,15 @@ variable "health_check_path" {
 variable "desired_count" {
   type        = number
   description = "Number of ECS tasks to run"
-  default     = 2
+  default     = 1
+}
+
+variable "environment" {
+  type        = string
+  description = "Deployment environment; scopes resource names, tags and state"
+
+  validation {
+    condition     = contains(["devel", "stage"], var.environment)
+    error_message = "environment must be one of: devel, stage."
+  }
 }
