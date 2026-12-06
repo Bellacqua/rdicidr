@@ -12,8 +12,12 @@ variable "app_name" {
 
 variable "container_image" {
   type        = string
-  description = "ECR image URI"
-  default     = "123456789012.dkr.ecr.us-east-1.amazonaws.com/rdicidr:latest"
+  description = "Full image URI to deploy, pinned to an immutable tag (e.g. <acct>.dkr.ecr.<region>.amazonaws.com/rdicidr:<git-sha>)"
+
+  validation {
+    condition     = !can(regex("^123456789012\\.", var.container_image)) && !endswith(var.container_image, ":latest")
+    error_message = "container_image must be a real image URI pinned to an immutable tag, not the placeholder account or :latest."
+  }
 }
 
 variable "container_port" {
