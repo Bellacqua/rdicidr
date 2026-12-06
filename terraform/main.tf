@@ -207,6 +207,15 @@ resource "aws_ecs_service" "app" {
     container_port   = var.container_port
   }
 
+  # Give nginx time to start before failed ALB checks count against the task.
+  health_check_grace_period_seconds = 60
+
+  # Roll back automatically instead of looping on a broken deployment.
+  deployment_circuit_breaker {
+    enable   = true
+    rollback = true
+  }
+
   # The target group must be attached to the ALB (via the listener) before
   # ECS can register targets in it.
   depends_on = [aws_lb_listener.app]
